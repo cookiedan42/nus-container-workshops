@@ -1,0 +1,89 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rustfs-hsvc 
+  namespace: workshop04
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    name: rustfs-po
+  ports:
+  - name: address
+    port: 9000
+    targetPort: 9000
+  - name: console
+    port: 9001
+    targetPort: 9001
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rustfs-svc 
+  namespace: workshop04
+spec:
+  type: ClusterIP
+  selector:
+    name: rustfs-po
+  ports:
+  - name: address
+    port: 9000
+    targetPort: 9000
+  - name: console
+    port: 9001
+    targetPort: 9001
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rustfs-sts
+  namespace: workshop04
+spec:
+  serviceName: rustfs-hsvc
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      name: rustfs-po
+  volumeClaimTemplates:
+    - metadata:
+        name: data-vol
+      spec: 
+        storageClassName: standard 
+        accessModes: [ ReadWriteOncePod ]
+        resources:
+          requests:
+            storage: 1Gi
+  template:
+    metadata:
+      labels:
+        name: rustfs-po
+    spec:
+      securityContext:
+        fsGroup: 10001
+      containers:
+      - name: rustfs-container
+        image: rustfs/rustfs:1.0.6
+        imagePullPolicy: IfNotPresent
+        envFrom:
+        - configMapRef:
+            name:  rustfs-config
+        - secretRef:
+            name: rustfs-secret
+        ports:
+        - containerPort: 9000
+        - containerPort: 9001
+
+        volumeMounts:
+        - name: data-vol
+          mountPath: /data
+        resources:
+          requests:
+            memory: "250Mi"
+            cpu: "200m"
+          limits:
+            memory: "250Mi"
+            cpu: "200m"

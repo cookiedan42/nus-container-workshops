@@ -1,0 +1,86 @@
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: umamiapp-secret
+  namespace: workshop03
+data:
+  # for signing login tokens generated with `openssl rand -hex 32`
+  APP_SECRET: ZjA5ZDQwZTQzOTFmMmM2YjYzNGRjOWZjMmY0OWMxMGJhM2ViMjhlMjJjYjQzYjZlOTU2MGM5NTQ1ZDdiM2I0Mg==
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: umamiapp-deploy
+  namespace: workshop03
+spec:
+# TODO: horizontal scaling  
+  replicas: 1 # ensure only one instance does setup in postgres
+  selector:
+    matchLabels:
+      pod-type: app
+  template:
+    metadata:
+      labels:
+        pod-type: app
+    spec:
+      containers:
+      - name: umamiapp-deploy
+        image: ghcr.io/umami-software/umami:latest
+        imagePullPolicy: IfNotPresent
+
+        envFrom:
+          - configMapRef:
+              name:  umamiapp-config
+          - secretRef:
+              name:  umamidb-secret
+          - secretRef:
+              name: umamiapp-secret
+        env:
+        - name: DATABASE_URL
+          value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(UMAMI_DB_HOST):$(UMAMI_DB_PORT)/$(POSTGRES_DB)
+          
+        ports:
+        - name: app-port
+          containerPort: 3000
+
+        resources: 
+          # lower bound
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          # upper bound /hard limit
+          limits:
+            cpu: 100m
+            memory: 256Mi
+
+        startupProbe:
+          httpGet:
+            path: /api/heartbeat
+            port: app-port
+          failureThreshold: 30
+          periodSeconds: 10
+
+        livenessProbe:
+          httpGet:
+            path: /api/heartbeat
+            port: app-port
+          timeoutSeconds: 5
+          failureThreshold: 3
+          successThreshold: 1
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: umamiapp-svc
+  namespace: workshop03
+spec:
+  type: ClusterIP
+  selector:
+    pod-type: app
+  ports:
+    - name: app-port
+      port: 3000
+      targetPort: 3000
